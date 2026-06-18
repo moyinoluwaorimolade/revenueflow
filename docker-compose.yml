@@ -1,0 +1,17 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: revenueflow-postgres
+    environment:
+      POSTGRES_DB: revenueflow
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin
+    ports:
+      - "5432:5432"
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: revenueflow-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
