@@ -1,0 +1,73 @@
+package com.moyin.revenueflow.payment.service;
+
+import java.time.LocalDateTime;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.moyin.revenueflow.audit.entity.AuditEventType;
+import com.moyin.revenueflow.audit.service.AuditService;
+import com.moyin.revenueflow.common.dto.PaymentEventMessage;
+import com.moyin.revenueflow.common.exception.ResourceNotFoundException;
+import com.moyin.revenueflow.common.messaging.RabbitPublisher;
+import com.moyin.revenueflow.invoice.entity.Invoice;
+import com.moyin.revenueflow.invoice.entity.InvoiceStatus;
+import com.moyin.revenueflow.invoice.repository.InvoiceRepository;
+import com.moyin.revenueflow.payment.dto.PaymentWebhookRequest;
+import com.moyin.revenueflow.payment.entity.Payment;
+import com.moyin.revenueflow.payment.entity.PaymentStatus;
+import com.moyin.revenueflow.payment.repository.PaymentRepository;
+
+@Service
+public class PaymentService {
+
+	private final PaymentRepository paymentRepository;
+	private final InvoiceRepository invoiceRepository;
+	private final AuditService auditService;
+	private final RabbitPublisher rabbitPublisher;
+
+	public PaymentService(PaymentRepository paymentRepository, InvoiceRepository invoiceRepository,
+			AuditService auditService, RabbitPublisher rabbitPublisher) {
+		this.paymentRepository = paymentRepository;
+		this.invoiceRepository = invoiceRepository;
+		this.auditService = auditService;
+		this.rabbitPublisher = rabbitPublisher;
+	}
+
+	@Transactional
+	public String processWebhook(PaymentWebhookRequest request) {
+
+		if (paymentRepository.findByTransactionId(request.getTransactionId()).isPresent()) {
+			auditService.logEvent(AuditEventType.DUPLICATE_WEBHOOK_IGNORED,
+					"Duplicate transactionId: " + request.getTransactionId());
+
+			return "Duplicate webhook ignored";
+		}
+
+		Invoice invoice = invoiceRepository.findByInvoiceNumber(request.getInvoiceNumber())
+				.orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + request.getInvoiceNumber()));
+
+		Payment payment = Payment.builder().transactionId(request.getTransactionId())
+				.invoiceNumber(request.getInvoiceNumber()).amount(invoice.getTotalAmount())
+				.status(PaymentStatus.valueOf(request.getStatus().toUpperCase())).processedAt(LocalDateTime.now())
+				.build();
+		AuditEventType eventType = payment.getStatus() == PaymentStatus.SUCCESS ? AuditEventType.PAYMENT_RECEIVED
+				: AuditEventType.PAYMENT_FAILED;
+		auditService.logEvent(eventType,
+				"transactionId=" + payment.getTransactionId() + ", invoiceNumber=" + payment.getInvoiceNumber());
+
+		PaymentEventMessage message = PaymentEventMessage.builder().eventType(eventType.name())
+				.transactionId(payment.getTransactionId()).invoiceNumber(payment.getInvoiceNumber()).build();
+
+		rabbitPublisher.publishPaymentEvent(message);
+
+		paymentRepository.save(payment);
+
+		if (payment.getStatus() == PaymentStatus.SUCCESS) {
+			invoice.setStatus(InvoiceStatus.PAID);
+			invoiceRepository.save(invoice);
+		}
+
+		return "Webhook processed successfully";
+	}
+}
