@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.moyin.revenueflow.audit.entity.AuditEventType;
 import com.moyin.revenueflow.audit.service.AuditService;
+import com.moyin.revenueflow.common.dto.ApiResponse;
 import com.moyin.revenueflow.common.dto.PaymentEventMessage;
 import com.moyin.revenueflow.common.exception.ResourceNotFoundException;
 import com.moyin.revenueflow.common.messaging.RabbitPublisher;
@@ -35,13 +36,13 @@ public class PaymentService {
 	}
 
 	@Transactional
-	public String processWebhook(PaymentWebhookRequest request) {
+	public ApiResponse<String> processWebhook(PaymentWebhookRequest request) {
 
 		if (paymentRepository.findByTransactionId(request.getTransactionId()).isPresent()) {
 			auditService.logEvent(AuditEventType.DUPLICATE_WEBHOOK_IGNORED,
 					"Duplicate transactionId: " + request.getTransactionId());
-
-			return "Duplicate webhook ignored";
+			ApiResponse<String> apiResponse = ApiResponse.<String>builder().success(true).message("Duplicate webhook ignored").data(request.getTransactionId()).build();
+			return apiResponse;
 		}
 
 		Invoice invoice = invoiceRepository.findByInvoiceNumber(request.getInvoiceNumber())
@@ -68,6 +69,7 @@ public class PaymentService {
 			invoiceRepository.save(invoice);
 		}
 
-		return "Webhook processed successfully";
+		ApiResponse<String> apiResponse = ApiResponse.<String>builder().success(true).message("Webhook processed successfully").data(request.getTransactionId()).build();
+		return apiResponse;
 	}
 }
