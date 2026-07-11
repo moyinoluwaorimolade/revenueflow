@@ -38,6 +38,7 @@ public class PaymentService {
 	@Transactional
 	public ApiResponse<String> processWebhook(PaymentWebhookRequest request) {
 
+		//Idempotency check
 		if (paymentRepository.findByTransactionId(request.getTransactionId()).isPresent()) {
 			auditService.logEvent(AuditEventType.DUPLICATE_WEBHOOK_IGNORED,
 					"Duplicate transactionId: " + request.getTransactionId());
@@ -45,6 +46,7 @@ public class PaymentService {
 			return apiResponse;
 		}
 
+		//Invoice-existence check
 		Invoice invoice = invoiceRepository.findByInvoiceNumber(request.getInvoiceNumber())
 				.orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + request.getInvoiceNumber()));
 
