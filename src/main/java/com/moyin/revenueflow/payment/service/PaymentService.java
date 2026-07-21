@@ -14,6 +14,7 @@ import com.moyin.revenueflow.common.messaging.RabbitPublisher;
 import com.moyin.revenueflow.invoice.entity.Invoice;
 import com.moyin.revenueflow.invoice.entity.InvoiceStatus;
 import com.moyin.revenueflow.invoice.repository.InvoiceRepository;
+import com.moyin.revenueflow.outbox.service.OutboxService;
 import com.moyin.revenueflow.payment.dto.PaymentWebhookRequest;
 import com.moyin.revenueflow.payment.entity.Payment;
 import com.moyin.revenueflow.payment.entity.PaymentStatus;
@@ -26,13 +27,15 @@ public class PaymentService {
 	private final InvoiceRepository invoiceRepository;
 	private final AuditService auditService;
 	private final RabbitPublisher rabbitPublisher;
+	private final OutboxService outboxService;
 
 	public PaymentService(PaymentRepository paymentRepository, InvoiceRepository invoiceRepository,
-			AuditService auditService, RabbitPublisher rabbitPublisher) {
+			AuditService auditService, RabbitPublisher rabbitPublisher, OutboxService outboxService) {
 		this.paymentRepository = paymentRepository;
 		this.invoiceRepository = invoiceRepository;
 		this.auditService = auditService;
 		this.rabbitPublisher = rabbitPublisher;
+		this.outboxService = outboxService;
 	}
 
 	@Transactional
@@ -62,8 +65,8 @@ public class PaymentService {
 		PaymentEventMessage message = PaymentEventMessage.builder().eventType(eventType.name())
 				.transactionId(payment.getTransactionId()).invoiceNumber(payment.getInvoiceNumber()).build();
 
-		rabbitPublisher.publishPaymentEvent(message);
-
+		
+		outboxService.saveEvent(eventType.name(), message);
 		paymentRepository.save(payment);
 
 		if (payment.getStatus() == PaymentStatus.SUCCESS) {
